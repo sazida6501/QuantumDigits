@@ -1,0 +1,370 @@
+"""QuantumDigits — Streamlit Web Application for Hybrid Quantum-Classical Digit Recognition."""
+
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import pennylane as qml
+import streamlit as st
+import torch
+import torch.nn as nn
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+ARTIFACTS_DIR = Path(__file__).resolve().parent / "saved_artifacts"
+
+MODEL_SPECS = {
+    "4-Qubit Hybrid Model": {
+        "kind": "quantum",
+        "n_qubits": 4,
+        "n_layers": 2,
+        "weights": "hybrid_4qubit_mnist.pt",
+        "pca": "pca_4.joblib",
+        "scaler": "scaler_4.joblib",
+        "config": "config_4qubit.json",
+        "description": "4 PCA features → 4-qubit VQC (2 layers, RY/RZ + CNOT ring) → Classical linear head",
+    },
+    "8-Qubit Hybrid Model": {
+        "kind": "quantum",
+        "n_qubits": 8,
+        "n_layers": 2,
+        "weights": "hybrid_8qubit_mnist.pt",
+        "pca": "pca_8.joblib",
+        "scaler": "scaler_8.joblib",
+        "config": "config_8qubit.json",
+        "description": "8 PCA features → 8-qubit VQC (2 layers, RY/RZ + CNOT ring) → Classical linear head",
+    },
+    "Classical MLP Model": {
+        "kind": "classical",
+        "n_qubits": 4,
+        "n_layers": None,
+        "weights": "classical_4d_mnist.pt",
+        "pca": "pca_4.joblib",
+        "scaler": "scaler_4.joblib",
+        "config": "config_4qubit.json",
+        "description": "4 PCA features → Purely classical 3-layer MLP baseline (4 → 16 → 16 → 10)",
+    },
+}
+
+BENCHMARK_RESULTS = [
+    {"Model": "4-Qubit", "Accuracy": "55.40%", "Accuracy (%)": 55.40, "Weighted F1": 0.5421, "Train Time (s)": 39.70},
+    {"Model": "8-Qubit", "Accuracy": "77.80%", "Accuracy (%)": 77.80, "Weighted F1": 0.7768, "Train Time (s)": 55.10},
+    {"Model": "Classical MLP", "Accuracy": "58.00%", "Accuracy (%)": 58.00, "Weighted F1": 0.5540, "Train Time (s)": 1.43},
+]
+
+
+def build_vqc(n_qubits: int, n_layers: int):
+    """Construct a PennyLane QNode matching the notebook's VQC architecture."""
+    dev = qml.device("default.qubit", wires=n_qubits)
+
+    @qml.qnode(dev, interface="torch")
+    def quantum_circuit(inputs, weights):
+        for i in range(n_qubits):
+            qml.RY(inputs[..., i], wires=i)
+
+        for layer in range(n_layers):
+            for i in range(n_qubits):
+                qml.RY(weights[layer, i, 0], wires=i)
+                qml.RZ(weights[layer, i, 1], wires=i)
+            for i in range(n_qubits - 1):
+                qml.CNOT(wires=[i, i + 1])
+            qml.CNOT(wires=[n_qubits - 1, 0])
+
+        return [qml.expval(qml.PauliZ(i)) for i in range(n_qubits)]
+
+    return quantum_circuit
+
+
+class HybridQuantumNet(nn.Module):
+    """Hybrid Quantum-Classical Neural Network for 10-class MNIST classification."""
+
+    def __init__(self, qnode, weight_shapes: dict, n_qubits: int, num_classes: int = 10):
+        super().__init__()
+        self.quantum_layer = qml.qnn.TorchLayer(qnode, weight_shapes)
+        self.classifier = nn.Sequential(
+            nn.Linear(n_qubits, 16),
+            nn.ReLU(),
+            nn.Linear(16, num_classes),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        q_out = self.quantum_layer(x).float()
+        return self.classifier(q_out)
+
+
+class ClassicalBaselineNet(nn.Module):
+    """Purely classical MLP taking 4 scaled PCA features as input."""
+
+    def __init__(self, input_dim: int = 4, num_classes: int = 10):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, 16),
+            nn.ReLU(),
+            nn.Linear(16, 16),
+            nn.ReLU(),
+            nn.Linear(16, num_classes),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
+def load_config(config_path: Path, default_qubits: int, default_layers: int | None) -> tuple[int, int | None]:
+    """Read n_qubits and n_layers from JSON config when available."""
+    if not config_path.exists():
+        return default_qubits, default_layers
+    with open(config_path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    return int(cfg.get("n_qubits", default_qubits)), cfg.get("n_layers", default_layers)
+
+
+@st.cache_resource(show_spinner="Loading trained model and preprocessors...")
+def load_model_bundle(model_key: str) -> dict:
+    """Load trained PyTorch model, fitted PCA, and MinMaxScaler from saved_artifacts/."""
+    spec = MODEL_SPECS[model_key]
+    weights_path = ARTIFACTS_DIR / spec["weights"]
+    pca_path = ARTIFACTS_DIR / spec["pca"]
+    scaler_path = ARTIFACTS_DIR / spec["scaler"]
+    config_path = ARTIFACTS_DIR / spec["config"]
+
+    missing = [p.name for p in (weights_path, pca_path, scaler_path) if not p.exists()]
+    if missing:
+        raise FileNotFoundError(f"Missing artifact file(s) in {ARTIFACTS_DIR}: {', '.join(missing)}")
+
+    n_qubits, n_layers = load_config(config_path, spec["n_qubits"], spec["n_layers"])
+    pca = joblib.load(pca_path)
+    scaler = joblib.load(scaler_path)
+
+    device = torch.device("cpu")
+    if spec["kind"] == "quantum":
+        qnode = build_vqc(n_qubits=n_qubits, n_layers=int(n_layers or 2))
+        weight_shapes = {"weights": (int(n_layers or 2), n_qubits, 2)}
+        model = HybridQuantumNet(qnode=qnode, weight_shapes=weight_shapes, n_qubits=n_qubits, num_classes=10).to(device)
+    else:
+        model = ClassicalBaselineNet(input_dim=n_qubits, num_classes=10).to(device)
+
+    state_dict = torch.load(weights_path, map_location=device)
+    model.load_state_dict(state_dict)
+    model.eval()
+
+    return {"model": model, "pca": pca, "scaler": scaler, "n_qubits": n_qubits}
+
+
+def preprocess_image(image: Image.Image, invert: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Convert uploaded image to 28x28 normalized grayscale and flattened (1, 784) float32 vector."""
+    gray = ImageOps.exif_transpose(image).convert("L")
+    resized = gray.resize((28, 28), Image.Resampling.LANCZOS)
+    arr = np.asarray(resized, dtype=np.float32) / 255.0
+    if invert:
+        arr = 1.0 - arr
+    flat_784 = arr.reshape(1, 28 * 28).astype(np.float32)
+    return arr, flat_784
+
+
+def predict_digit(model_key: str, flat_784: np.ndarray) -> tuple[int, np.ndarray]:
+    """Run PCA, MinMaxScaler, and model forward pass to return predicted digit and softmax scores."""
+    bundle = load_model_bundle(model_key)
+    pca_features = bundle["pca"].transform(flat_784)
+    scaled_features = bundle["scaler"].transform(pca_features).astype(np.float32)
+
+    if scaled_features.shape != (1, bundle["n_qubits"]):
+        raise ValueError(f"Expected feature shape (1, {bundle['n_qubits']}), got {scaled_features.shape}")
+
+    with torch.no_grad():
+        logits = bundle["model"](torch.tensor(scaled_features, dtype=torch.float32))
+        scores = torch.softmax(logits, dim=1).squeeze(0).numpy()
+
+    predicted_digit = int(np.argmax(scores))
+    return predicted_digit, scores
+
+
+def check_artifacts_status() -> tuple[bool, list[str]]:
+    """Verify all 9 expected artifacts exist in saved_artifacts/."""
+    expected = [
+        "classical_4d_mnist.pt",
+        "config_4qubit.json",
+        "config_8qubit.json",
+        "hybrid_4qubit_mnist.pt",
+        "hybrid_8qubit_mnist.pt",
+        "pca_4.joblib",
+        "pca_8.joblib",
+        "scaler_4.joblib",
+        "scaler_8.joblib",
+    ]
+    missing = [name for name in expected if not (ARTIFACTS_DIR / name).exists()]
+    return len(missing) == 0, missing
+
+
+def render_home():
+    st.title("⚛️ QuantumDigits")
+    st.subheader("Quantum Handwritten Digit Recognition Using Qubits")
+    st.markdown(
+        """
+        **QuantumDigits** is a **Hybrid Quantum-Classical Machine Learning** application built with
+        **PennyLane**, **PyTorch**, and **scikit-learn** to classify handwritten digits (`0`–`9`)
+        from the **MNIST** dataset.
+        """
+    )
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("4-Qubit Hybrid Accuracy", "55.40%", "Weighted F1: 0.5421")
+    col2.metric("8-Qubit Hybrid Accuracy", "77.80%", "Weighted F1: 0.7768")
+    col3.metric("Classical 4D MLP", "58.00%", "Weighted F1: 0.5540")
+
+    st.divider()
+    st.markdown("### How the Hybrid Pipeline Works")
+    st.markdown(
+        """
+        1. **Image Preprocessing:** A `28 × 28` grayscale digit is normalized to `[0.0, 1.0]` and flattened into `784` features.
+        2. **PCA Compression:** Principal Component Analysis reduces `784` pixels to `4` or `8` features so they fit on near-term qubit simulators.
+        3. **Quantum Angle Encoding:** `MinMaxScaler` maps PCA features into `[0, π]`, encoding each feature onto a qubit with an `RY` rotation gate.
+        4. **Variational Quantum Circuit (VQC):** `2` trainable layers of `RY`/`RZ` rotations and `CNOT` ring entanglement process the quantum state.
+        5. **Classical Output Head:** `Pauli-Z` expectation values are passed into a PyTorch `nn.Linear` classifier to predict digits `0`–`9`.
+        """
+    )
+    st.info("Use the sidebar to switch between **Digit Prediction**, **Model Comparison**, and **About Project**.")
+
+
+def render_prediction():
+    st.title("✍️ Digit Prediction")
+    st.write("Upload a handwritten digit image (`0`–`9`) and run inference using the pre-trained models in `saved_artifacts/`.")
+
+    model_key = st.selectbox("Select Model", list(MODEL_SPECS.keys()), index=1)
+    st.caption(MODEL_SPECS[model_key]["description"])
+
+    uploaded_file = st.file_uploader(
+        "Upload a handwritten digit image (PNG, JPG, JPEG, BMP, WEBP)",
+        type=["png", "jpg", "jpeg", "bmp", "webp"],
+    )
+
+    if uploaded_file is None:
+        st.info("Upload an image above to see preprocessing and live model prediction.")
+        return
+
+    try:
+        raw_image = Image.open(uploaded_file)
+        raw_image.load()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        st.error(f"Could not read the uploaded file as a valid image: {exc}")
+        return
+
+    # Suggest inversion automatically if background appears light (mean intensity > 0.5)
+    preview_gray = np.asarray(ImageOps.exif_transpose(raw_image).convert("L").resize((28, 28)), dtype=np.float32) / 255.0
+    default_invert = bool(preview_gray.mean() > 0.5)
+    invert_colors = st.checkbox(
+        "Invert image colors (recommended for dark digits on a white background)",
+        value=default_invert,
+        help="MNIST digits are white strokes on a black background.",
+    )
+
+    img_28x28, flat_784 = preprocess_image(raw_image, invert=invert_colors)
+
+    col_orig, col_prep, col_res = st.columns([1, 1, 1.4])
+    with col_orig:
+        st.markdown("**Uploaded Image**")
+        st.image(raw_image, use_container_width=True)
+
+    with col_prep:
+        st.markdown("**Preprocessed (28×28 MNIST Format)**")
+        st.image(img_28x28, clamp=True, use_container_width=True)
+
+    with col_res:
+        try:
+            pred_digit, scores = predict_digit(model_key, flat_784)
+        except FileNotFoundError as exc:
+            st.error(str(exc))
+            return
+        except Exception as exc:
+            st.error(f"Inference failed: {exc}")
+            return
+
+        top_score = float(scores[pred_digit]) * 100.0
+        st.markdown("**Prediction Result**")
+        st.metric("Predicted Digit", str(pred_digit))
+        st.metric("Top Softmax Model Score (uncalibrated)", f"{top_score:.2f}%")
+        st.caption(
+            "Note: Model scores are uncalibrated `softmax` outputs over logits, not calibrated probabilities."
+        )
+
+    st.markdown("### Class Softmax Model Scores (0–9, Uncalibrated)")
+    score_df = pd.DataFrame({"Digit": [str(d) for d in range(10)], "Model Score": scores})
+    st.bar_chart(score_df.set_index("Digit"))
+
+
+def render_comparison():
+    st.title("📊 Model Comparison")
+    st.write(
+        "Verified evaluation results from `QuantumDigits_Final.ipynb` and `PROJECT_REPORT.md` "
+        "on the stratified MNIST test set (`2,000` train / `500` test, `seed = 42`, `15` epochs)."
+    )
+
+    df = pd.DataFrame(BENCHMARK_RESULTS)
+    st.dataframe(
+        df[["Model", "Accuracy", "Weighted F1", "Train Time (s)"]],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("**Test Accuracy (%)**")
+        st.bar_chart(df.set_index("Model")[["Accuracy (%)"]])
+    with col2:
+        st.markdown("**Weighted F1-Score**")
+        st.bar_chart(df.set_index("Model")[["Weighted F1"]])
+
+    st.success(
+        "**Key Finding:** Increasing from **4 qubits** (`28.64%` PCA variance) to **8 qubits** (`44.18%` PCA variance) "
+        "improved test accuracy by **+22.40 percentage points** (`55.40% → 77.80%`) and weighted F1 by **+0.2347** (`0.5421 → 0.7768`)."
+    )
+
+
+def render_about():
+    st.title("ℹ️ About QuantumDigits")
+    st.markdown(
+        """
+        ### Architecture & Quantum Concepts
+        - **MNIST Dataset:** `28 × 28` grayscale handwritten digits (`0`–`9`), loaded via `torchvision.datasets.MNIST` with a stratified `2,000` train / `500` test subset (`seed = 42`).
+        - **PCA Dimensionality Reduction:** Compresses `784` pixel intensities into `4` (`pca_4.joblib`) or `8` (`pca_8.joblib`) principal components, fit strictly on training data to prevent leakage.
+        - **Quantum Angle Encoding:** `MinMaxScaler` (`scaler_4.joblib` / `scaler_8.joblib`) scales PCA components to `[0, π]`, encoding each feature into qubit $i$ via `qml.RY(x_i, wires=i)`.
+        - **Trainable `RY` and `RZ` Gates:** `2` variational layers apply parameterized `RY` and `RZ` single-qubit rotations optimized jointly with classical weights.
+        - **`CNOT` Entanglement:** Ring-topology `CNOT` gates entangle neighboring qubits (`0→1→…→n-1→0`) so the circuit captures feature correlations.
+        - **Pauli-Z Expectation Values:** Measuring `qml.expval(qml.PauliZ(i))` yields $n$ real values in `[-1, 1]`.
+        - **Classical Output Layer:** A PyTorch `nn.Sequential` head (`nn.Linear(n_qubits, 16) → ReLU → nn.Linear(16, 10)`) maps quantum expectation values to `10` digit logits.
+        """
+    )
+
+
+def main():
+    st.set_page_config(
+        page_title="QuantumDigits — Quantum Handwritten Digit Recognition",
+        page_icon="⚛️",
+        layout="wide",
+    )
+
+    with st.sidebar:
+        st.title("⚛️ QuantumDigits")
+        page = st.radio(
+            "Navigation",
+            ["Home", "Digit Prediction", "Model Comparison", "About Project"],
+        )
+        st.divider()
+        all_ok, missing = check_artifacts_status()
+        if all_ok:
+            st.success("All 9 artifacts loaded from `saved_artifacts/`")
+        else:
+            st.warning(f"Missing artifacts: {', '.join(missing)}")
+
+    if page == "Home":
+        render_home()
+    elif page == "Digit Prediction":
+        render_prediction()
+    elif page == "Model Comparison":
+        render_comparison()
+    else:
+        render_about()
+
+
+if __name__ == "__main__":
+    main()
