@@ -1,0 +1,7 @@
+{
+  "n_qubits": 4,
+  "n_layers": 2,
+  "train_samples": 2000,
+  "test_samples": 500,
+  "seed": 42
+}
