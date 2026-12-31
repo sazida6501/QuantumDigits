@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pennylane as qml
@@ -208,9 +209,12 @@ def render_home():
     )
 
     col1, col2, col3 = st.columns(3)
-    col1.metric("4-Qubit Hybrid Accuracy", "55.40%", "Weighted F1: 0.5421")
-    col2.metric("8-Qubit Hybrid Accuracy", "77.80%", "Weighted F1: 0.7768")
-    col3.metric("Classical 4D MLP", "58.00%", "Weighted F1: 0.5540")
+    with col1:
+        st.info("**4-Qubit Hybrid Accuracy**\n\n### 55.40%\nWeighted F1: `0.5421`")
+    with col2:
+        st.success("**8-Qubit Hybrid Accuracy**\n\n### 77.80%\nWeighted F1: `0.7768`")
+    with col3:
+        st.info("**Classical 4D MLP**\n\n### 58.00%\nWeighted F1: `0.5540`")
 
     st.divider()
     st.markdown("### How the Hybrid Pipeline Works")
@@ -263,11 +267,11 @@ def render_prediction():
     col_orig, col_prep, col_res = st.columns([1, 1, 1.4])
     with col_orig:
         st.markdown("**Uploaded Image**")
-        st.image(raw_image, use_container_width=True)
+        st.image(raw_image)
 
     with col_prep:
         st.markdown("**Preprocessed (28×28 MNIST Format)**")
-        st.image(img_28x28, clamp=True, use_container_width=True)
+        st.image(img_28x28, clamp=True)
 
     with col_res:
         try:
@@ -281,15 +285,24 @@ def render_prediction():
 
         top_score = float(scores[pred_digit]) * 100.0
         st.markdown("**Prediction Result**")
-        st.metric("Predicted Digit", str(pred_digit))
-        st.metric("Top Softmax Model Score (uncalibrated)", f"{top_score:.2f}%")
+        st.success(f"### Predicted Digit: **{pred_digit}**")
+        st.info(f"**Top Softmax Model Score (uncalibrated):** `{top_score:.2f}%`")
         st.caption(
             "Note: Model scores are uncalibrated `softmax` outputs over logits, not calibrated probabilities."
         )
 
     st.markdown("### Class Softmax Model Scores (0–9, Uncalibrated)")
-    score_df = pd.DataFrame({"Digit": [str(d) for d in range(10)], "Model Score": scores})
-    st.bar_chart(score_df.set_index("Digit"))
+    fig, ax = plt.subplots(figsize=(8, 3.2))
+    digits = [str(d) for d in range(10)]
+    colors = ["#1f77b4" if d != pred_digit else "#2ca02c" for d in range(10)]
+    ax.bar(digits, scores * 100.0, color=colors)
+    ax.set_xlabel("Digit Class")
+    ax.set_ylabel("Softmax Score (%)")
+    ax.set_ylim(0, 105)
+    ax.grid(axis="y", alpha=0.3)
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
 
 
 def render_comparison():
@@ -300,19 +313,27 @@ def render_comparison():
     )
 
     df = pd.DataFrame(BENCHMARK_RESULTS)
-    st.dataframe(
-        df[["Model", "Accuracy", "Weighted F1", "Train Time (s)"]],
-        use_container_width=True,
-        hide_index=True,
-    )
+    st.table(df[["Model", "Accuracy", "Weighted F1", "Train Time (s)"]])
 
     col1, col2 = st.columns(2)
     with col1:
-        st.markdown("**Test Accuracy (%)**")
-        st.bar_chart(df.set_index("Model")[["Accuracy (%)"]])
+        fig_acc, ax_acc = plt.subplots(figsize=(5, 3.2))
+        ax_acc.bar(df["Model"], df["Accuracy (%)"], color=["#1f77b4", "#2ca02c", "#ff7f0e"])
+        ax_acc.set_title("Test Accuracy (%)")
+        ax_acc.set_ylim(0, 100)
+        ax_acc.grid(axis="y", alpha=0.3)
+        plt.tight_layout()
+        st.pyplot(fig_acc)
+        plt.close(fig_acc)
     with col2:
-        st.markdown("**Weighted F1-Score**")
-        st.bar_chart(df.set_index("Model")[["Weighted F1"]])
+        fig_f1, ax_f1 = plt.subplots(figsize=(5, 3.2))
+        ax_f1.bar(df["Model"], df["Weighted F1"], color=["#1f77b4", "#2ca02c", "#ff7f0e"])
+        ax_f1.set_title("Weighted F1-Score")
+        ax_f1.set_ylim(0, 1.0)
+        ax_f1.grid(axis="y", alpha=0.3)
+        plt.tight_layout()
+        st.pyplot(fig_f1)
+        plt.close(fig_f1)
 
     st.success(
         "**Key Finding:** Increasing from **4 qubits** (`28.64%` PCA variance) to **8 qubits** (`44.18%` PCA variance) "

@@ -113,7 +113,7 @@ streamlit run app.py
 1. Open [`QuantumDigits_Colab_Streamlit.ipynb`](https://colab.research.google.com/github/sazida6501/QuantumDigits/blob/main/QuantumDigits_Colab_Streamlit.ipynb) in **Google Colab**.
 2. Run **Step 1** and **Step 2** to clone the repository and install `requirements.txt` inside the Colab runtime.
 3. Run **Step 3** to verify all 9 files in `saved_artifacts/` and test predictions across all three pre-trained models.
-4. Run **Step 4** to start Streamlit on port `8501` and open the secure `localtunnel` URL using the printed Colab public IP as the tunnel password.
+4. Run **Step 4** to start Streamlit on port `8501` and open the printed `https://*.trycloudflare.com` Cloudflare Quick Tunnel URL.
 
 ---
 
