@@ -93,7 +93,31 @@ All trained model weights, fitted preprocessors, and experiment configuration fi
 
 ---
 
-## 6. How to Open and Run in Google Colab
+## 6. Streamlit Web Application (`app.py`)
+
+QuantumDigits includes an interactive **Streamlit** web app ([`app.py`](./app.py)) that reuses the pre-trained models, fitted `PCA` transformers, and `MinMaxScaler` objects from `saved_artifacts/`.
+
+### Features
+- **Home:** Overview of the hybrid quantum-classical pipeline and verified benchmark metrics.
+- **Digit Prediction:** Upload a handwritten digit image (`PNG`/`JPG`), preview the `28 × 28` MNIST-normalized input (with optional color inversion for dark-on-white drawings), select **4-Qubit Hybrid**, **8-Qubit Hybrid**, or **Classical MLP**, and view the predicted digit (`0`–`9`) with uncalibrated softmax model scores.
+- **Model Comparison:** Side-by-side table and charts of the verified test accuracy, weighted F1-score, and training times.
+- **About Project:** Beginner-friendly walkthrough of MNIST, PCA, angle encoding, `RY`/`RZ` gates, `CNOT` entanglement, `Pauli-Z` measurements, and the classical output head.
+
+### Local Installation & Launch (Windows)
+```powershell
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+### Google Colab Execution (via Temporary Tunnel)
+1. Open [`QuantumDigits_Colab_Streamlit.ipynb`](https://colab.research.google.com/github/sazida6501/QuantumDigits/blob/main/QuantumDigits_Colab_Streamlit.ipynb) in **Google Colab**.
+2. Run **Step 1** and **Step 2** to clone the repository and install `requirements.txt` inside the Colab runtime.
+3. Run **Step 3** to verify all 9 files in `saved_artifacts/` and test predictions across all three pre-trained models.
+4. Run **Step 4** to start Streamlit on port `8501` and open the secure `localtunnel` URL using the printed Colab public IP as the tunnel password.
+
+---
+
+## 7. How to Open and Run in Google Colab
 
 1. Click the **Open in Colab** badge at the top of this README, or open [Google Colab](https://colab.research.google.com/) and upload [`QuantumDigits_Final.ipynb`](./QuantumDigits_Final.ipynb) (**File → Upload notebook**).
 2. Use the standard **CPU** runtime (**Runtime → Change runtime type → CPU**).
@@ -105,10 +129,12 @@ All trained model weights, fitted preprocessors, and experiment configuration fi
 
 ---
 
-## 7. Project Structure
+## 8. Project Structure
 
 ```text
 QuantumDigits/
+├── app.py                         # Streamlit web application for live digit prediction
+├── QuantumDigits_Colab_Streamlit.ipynb  # Google Colab launcher for the Streamlit app
 ├── QuantumDigits_Final.ipynb      # Final executed notebook (4-qubit & 8-qubit experiments)
 ├── README.md                      # Project documentation
 ├── PROJECT_REPORT.md              # Detailed final project report
@@ -129,7 +155,7 @@ QuantumDigits/
 
 ---
 
-## 8. Limitations & Future Improvements
+## 9. Limitations & Future Improvements
 
 - **PCA Information Loss:** Linear PCA compression from `784` pixels to `4` or `8` dimensions discards fine spatial edges, making visually similar digits (e.g., `4` vs. `9`) harder to separate.
 - **Classical Simulation Scaling:** Statevector simulation scales exponentially as $O(2^n)$, so a `2,000`-sample training subset was used for fast Colab CPU execution.
