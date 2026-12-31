@@ -1,79 +1,120 @@
 # QuantumDigits — Quantum Handwritten Digit Recognition Using Qubits
 
-A **Hybrid Quantum-Classical Neural Network** project built with **PennyLane** and **PyTorch** in **Google Colab** to classify handwritten digits (`0`–`9`) from the **MNIST** dataset.
+[![Notebook](https://img.shields.io/badge/Notebook-QuantumDigits__Final.ipynb-F37626?logo=jupyter&logoColor=white)](https://github.com/sazida6501/QuantumDigits/blob/main/QuantumDigits_Final.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sazida6501/QuantumDigits/blob/main/QuantumDigits_Final.ipynb)
+[![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PennyLane](https://img.shields.io/badge/PennyLane-0.45.1-19B5FE)](https://pennylane.ai/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-Hybrid%20QNN-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+
+A **Hybrid Quantum-Classical Neural Network** for 10-class handwritten digit recognition (`0`–`9`) on the **MNIST** dataset, built with **PennyLane**, **PyTorch**, and **scikit-learn** in **Google Colab**.
+
+> **Final Executed Notebook:** [QuantumDigits_Final.ipynb](https://github.com/sazida6501/QuantumDigits/blob/main/QuantumDigits_Final.ipynb)
 
 ---
 
 ## 1. Project Objective & Problem Statement
 
-Handwritten digit recognition is a classic multi-class computer vision task (`10` classes: `0`–`9`). Because near-term quantum simulators and NISQ devices can only process a limited number of qubits efficiently, encoding all `784` raw pixels (`28 × 28`) directly is impractical.
+Handwritten digit recognition is a foundational multi-class classification problem (`10` classes: `0`–`9`). Each MNIST image contains `784` pixels (`28 × 28`), which cannot be encoded directly one-pixel-per-qubit on near-term quantum hardware or classical statevector simulators (where memory scales as $O(2^n)$ for $n$ qubits).
 
-This project investigates how **Principal Component Analysis (PCA)** can compress MNIST images into `4` and `8` features, encode them into quantum states using **Variational Quantum Circuits (VQCs)**, and train a **Hybrid Quantum-Classical Neural Network** end-to-end with PyTorch—while comparing performance against a classical neural network baseline.
-
----
-
-## 2. Dataset
-
-- **Dataset**: MNIST Handwritten Digits (`28 × 28` grayscale images, `10` classes `0`–`9`).
-- **Preprocessing**:
-  1. Normalize pixel intensities from `[0, 255]` to `[0.0, 1.0]`.
-  2. Flatten each `28 × 28` image into a `784`-dimensional feature vector.
-  3. Create a balanced subset (`2,000` training / `500` test images, `seed = 42` as recorded in `config_4qubit.json` and `config_8qubit.json`) for fast execution on Google Colab CPU.
-  4. Apply **PCA** (fit on training data only) to reduce `784` features to `4` features (or `8` features).
-  5. Scale PCA outputs to `[0, π]` using `MinMaxScaler` so they map cleanly to `RY` rotation angles.
+**QuantumDigits** addresses this bottleneck by:
+1. Compressing `784`-dimensional MNIST images into `4` or `8` principal components using **Principal Component Analysis (PCA)**.
+2. Encoding the compressed features into quantum states via **angle encoding** on a **Variational Quantum Circuit (VQC)**.
+3. Training an end-to-end **Hybrid Quantum-Classical Neural Network** in PyTorch and evaluating how scaling from **4 qubits** to **8 qubits** impacts classification accuracy and F1-score, alongside a classical MLP baseline.
 
 ---
 
-## 3. Technologies & Libraries Used
+## 2. Technologies Used
 
-- **Google Colab** (Python 3, CPU runtime)
-- **PennyLane** (`0.45.1` in Colab) — quantum circuit simulation (`default.qubit`) and `qml.qnn.TorchLayer`
-- **PyTorch & Torchvision** — hybrid neural network, `torchvision.datasets.MNIST` dataset loading, `CrossEntropyLoss`, `Adam` optimizer, classical baseline
-- **Scikit-learn** — `PCA`, `MinMaxScaler`, accuracy, precision, recall, F1-score, confusion matrix
-- **NumPy & pandas** — numerical arrays and comparison tables
-- **Matplotlib & Seaborn** — digit grids, circuit diagrams, training curves, confusion matrices
-- **Joblib** — serialization of fitted `PCA` and `MinMaxScaler` objects
-
----
-
-## 4. Quantum Circuit & Hybrid Model Architecture
-
-### 4.1 4-Qubit & 8-Qubit Variational Quantum Circuits
-1. **Angle Encoding**: Each scaled PCA feature `x_i ∈ [0, π]` is encoded into qubit `i` via an `RY(x_i)` rotation gate (`4` qubits or `8` qubits).
-2. **Trainable Variational Layers (`n_layers = 2`)**:
-   - Parameterized single-qubit rotation gates (`RY`, `RZ` / `RY`).
-   - `CNOT` entanglement gates connecting neighboring qubits.
-3. **Measurement**: `n` **Pauli-Z expectation values** `⟨Z_i⟩ ∈ [-1, 1]`.
-
-### 4.2 Hybrid Quantum-Classical Model
-The PennyLane `QNode` is wrapped with `qml.qnn.TorchLayer` and connected to a classical PyTorch classification head (`nn.Linear`) that outputs `10` logits corresponding to digits `0`–`9`. Gradients flow end-to-end through both classical weights and quantum circuit parameters.
-
-### 4.3 Classical Neural Network Comparison
-A purely classical Multi-Layer Perceptron (`classical_4d_mnist.pt`) is trained on the same `4`-dimensional PCA features to provide a classical reference point.
+| Category | Tools & Libraries | Role in Project |
+| :--- | :--- | :--- |
+| **Language & Runtime** | Python 3, Google Colab (CPU) | Interactive training, evaluation, and reproducibility |
+| **Quantum Computing** | PennyLane (`0.45.1`) | `default.qubit` simulator, VQC definition, `qml.qnn.TorchLayer` |
+| **Deep Learning & Data** | PyTorch, Torchvision | Hybrid QNN, `CrossEntropyLoss`, `Adam` optimizer, `torchvision.datasets.MNIST` |
+| **ML & Preprocessing** | scikit-learn, NumPy, pandas | `PCA`, `MinMaxScaler`, `StratifiedShuffleSplit`, accuracy/F1 metrics |
+| **Serialization & Plots** | Joblib, Matplotlib, Seaborn | Saving preprocessors (`*.joblib`), digit grids, circuit & confusion matrix plots |
 
 ---
 
-## 5. Actual Experimental Results
+## 3. Hybrid Quantum-Classical Architecture
 
-| Model | Qubits / Input Dim | Test Accuracy | F1-Score | Saved Weights |
-| :--- | :---: | :---: | :---: | :--- |
-| **Hybrid 4-Qubit Model** | `4` qubits (`4` PCA) | **55.40%** | **0.5421** | `saved_artifacts/hybrid_4qubit_mnist.pt` |
-| **Hybrid 8-Qubit Model** | `8` qubits (`8` PCA) | **77.80%** | **0.7768** | `saved_artifacts/hybrid_8qubit_mnist.pt` |
-| **Classical Neural Network** | `4` PCA features | *Baseline saved* | — | `saved_artifacts/classical_4d_mnist.pt` |
+The model combines classical dimensionality reduction, a parameterized quantum circuit, and a classical linear classification head trained jointly with backpropagation.
 
-> **Key Finding**: Increasing from `4` qubits (`4` PCA features) to `8` qubits (`8` PCA features) improved test accuracy by **+22.40 percentage points** (`55.40% → 77.80%`) and F1-score by **+0.2347** (`0.5421 → 0.7768`), because 8 PCA components retain substantially more discriminative information from the `784` MNIST pixels.
+```mermaid
+flowchart LR
+    A["MNIST Dataset (28x28 Grayscale)"] --> B["Preprocessing (Normalize, Flatten 784-D)"]
+    B --> C["PCA Reduction (4-D or 8-D)"]
+    C --> D["Angle Encoding (MinMaxScaler to 0..pi + RY)"]
+    D --> E["Variational Quantum Circuit (2 Layers, CNOT Ring, Pauli-Z)"]
+    E --> F["Classical Neural Network (nn.Linear to 10 Logits)"]
+    F --> G["Digit Prediction (0-9)"]
+```
+
+### How It Works
+1. **Preprocessing:** Pixel intensities are normalized from `[0, 255]` to `[0.0, 1.0]` and flattened to `784` features. A stratified subset of `2,000` training and `500` test images (`seed = 42`) is created.
+2. **PCA Compression:** `PCA(n_components=4)` or `PCA(n_components=8)` is fit **only** on the training split to prevent data leakage.
+3. **Angle Encoding:** `MinMaxScaler(feature_range=(0, π))` maps each PCA feature $x_i \in [0, \pi]$ to an `RY(x_i)` rotation gate on qubit $i$.
+4. **Variational Quantum Circuit (VQC):** `n_layers = 2` trainable layers of parameterized `RY` and `RZ` rotations followed by `CNOT` ring entanglement, measured via `PauliZ` expectation values $\langle Z_i \rangle \in [-1, 1]$.
+5. **Classical Classification Head:** The PennyLane `QNode` is wrapped with `qml.qnn.TorchLayer` and connected to a PyTorch `nn.Linear(n_qubits, 10)` layer outputting class logits for digits `0`–`9`.
 
 ---
 
-## 6. Project Structure
+## 4. 4-Qubit vs. 8-Qubit Experiments
+
+Both experiments share the exact same dataset split (`2,000` train / `500` test, `seed = 42`), circuit depth (`n_layers = 2`), optimizer (`Adam`), and `15` training epochs:
+
+- **4-Qubit Experiment (`N_QUBITS_4 = 4`):** Compresses `784` pixels to `4` PCA components (`28.64%` variance retained) and feeds them into a 4-qubit VQC (`266` total trainable parameters).
+- **8-Qubit Experiment (`N_QUBITS_8 = 8`):** Compresses `784` pixels to `8` PCA components (`44.18%` variance retained) and feeds them into an 8-qubit VQC to evaluate whether higher-dimensional quantum feature encoding improves digit separability.
+- **Classical Baseline:** A purely classical MLP (`classical_4d_mnist.pt`) trained on the same `4`-dimensional PCA features provides a classical reference under identical preprocessing.
+
+### Actual Reported Evaluation Metrics
+
+| Model | Qubits / Input Dim | Train / Test Samples | Test Accuracy | Weighted F1-Score | Saved Weights |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Hybrid 4-Qubit Model** | `4` qubits (`4` PCA) | `2,000` / `500` | **55.40%** | **0.5421** | `saved_artifacts/hybrid_4qubit_mnist.pt` |
+| **Hybrid 8-Qubit Model** | `8` qubits (`8` PCA) | `2,000` / `500` | **77.80%** | **0.7768** | `saved_artifacts/hybrid_8qubit_mnist.pt` |
+| **Classical 4D MLP Baseline** | `4` PCA features | `2,000` / `500` | *Baseline saved* | — | `saved_artifacts/classical_4d_mnist.pt` |
+
+> **Key Finding:** Scaling from **4 qubits** to **8 qubits** increased test accuracy by **+22.40 percentage points** (`55.40% → 77.80%`) and weighted F1-score by **+0.2347** (`0.5421 → 0.7768`), driven by the higher visual variance preserved by 8 PCA components.
+
+---
+
+## 5. `saved_artifacts/` & Model Files
+
+All trained model weights, fitted preprocessors, and experiment configuration files are stored in [`saved_artifacts/`](./saved_artifacts):
+
+| File | Description |
+| :--- | :--- |
+| `hybrid_4qubit_mnist.pt` | Trained PyTorch `state_dict` for the 4-qubit hybrid quantum-classical model |
+| `hybrid_8qubit_mnist.pt` | Trained PyTorch `state_dict` for the 8-qubit hybrid quantum-classical model |
+| `classical_4d_mnist.pt` | Trained PyTorch `state_dict` for the 4-D classical MLP baseline |
+| `pca_4.joblib` / `pca_8.joblib` | Fitted scikit-learn `PCA` transformers (`784 → 4` and `784 → 8`) |
+| `scaler_4.joblib` / `scaler_8.joblib` | Fitted `MinMaxScaler` objects mapping PCA features to `[0, π]` |
+| `config_4qubit.json` / `config_8qubit.json` | Experiment metadata (`n_qubits`, `n_layers`, `train_samples`, `test_samples`, `seed`) |
+
+---
+
+## 6. How to Open and Run in Google Colab
+
+1. Click the **Open in Colab** badge at the top of this README, or open [Google Colab](https://colab.research.google.com/) and upload [`QuantumDigits_Final.ipynb`](./QuantumDigits_Final.ipynb) (**File → Upload notebook**).
+2. Use the standard **CPU** runtime (**Runtime → Change runtime type → CPU**).
+3. Run **Runtime → Run all** (the first code cell installs `pennylane`, and `torchvision.datasets.MNIST` downloads MNIST automatically).
+4. To run locally instead of Colab, install dependencies from [`requirements.txt`](./requirements.txt):
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+---
+
+## 7. Project Structure
 
 ```text
 QuantumDigits/
-├── QuantumDigits_Final.ipynb
-├── README.md
-├── PROJECT_REPORT.md
-├── requirements.txt
-├── saved_artifacts/
+├── QuantumDigits_Final.ipynb      # Final executed notebook (4-qubit & 8-qubit experiments)
+├── README.md                      # Project documentation
+├── PROJECT_REPORT.md              # Detailed final project report
+├── requirements.txt               # Python package dependencies
+├── .gitignore                     # Git ignore rules
+├── saved_artifacts/               # Trained weights, PCA/scaler objects, and JSON configs
 │   ├── classical_4d_mnist.pt
 │   ├── config_4qubit.json
 │   ├── config_8qubit.json
@@ -88,18 +129,11 @@ QuantumDigits/
 
 ---
 
-## 7. How to Run in Google Colab
-
-1. Open [Google Colab](https://colab.research.google.com/).
-2. Upload `QuantumDigits_Final.ipynb` (**File → Upload notebook**).
-3. Keep the default **CPU** runtime (**Runtime → Change runtime type → CPU**).
-4. Run **Runtime → Run all** (the first cell installs PennyLane and required packages).
-5. To reload saved models locally or in Colab, load `pca_*.joblib`, `scaler_*.joblib`, and `*.pt` from `saved_artifacts/`.
-
----
-
 ## 8. Limitations & Future Improvements
 
-- **PCA Information Loss**: Compressing `784` pixels to `4` or `8` dimensions discards fine spatial edges, limiting accuracy on visually similar digits (e.g., `4` vs `9`).
-- **Subset Size & Simulation Cost**: Classical statevector simulation scales as `O(2^n)`, so a `2,000`-sample subset was used for fast Colab execution.
-- **Future Work**: Test `12`–`16` qubits (or convolutional classical feature extractors / amplitude encoding), tune learning-rate schedules, and benchmark on real quantum hardware via Qiskit/PennyLane plugins.
+- **PCA Information Loss:** Linear PCA compression from `784` pixels to `4` or `8` dimensions discards fine spatial edges, making visually similar digits (e.g., `4` vs. `9`) harder to separate.
+- **Classical Simulation Scaling:** Statevector simulation scales exponentially as $O(2^n)$, so a `2,000`-sample training subset was used for fast Colab CPU execution.
+- **Future Work:**
+  - Replace linear PCA with a trainable classical CNN/autoencoder bottleneck before the quantum layer.
+  - Explore data re-uploading circuits and alternative entangling topologies.
+  - Benchmark on larger subsets using GPU-accelerated simulators (`lightning.gpu`) or real quantum hardware via PennyLane plugins.
