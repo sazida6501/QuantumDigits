@@ -14,6 +14,14 @@ import torch.nn as nn
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
+    import streamlit.elements.image as _st_image
+    if not hasattr(_st_image, "image_to_url"):
+        from streamlit.elements.lib.image_utils import image_to_url as _image_to_url
+        _st_image.image_to_url = _image_to_url
+except Exception:
+    pass
+
+try:
     from streamlit_drawable_canvas import st_canvas
 except ImportError:
     st_canvas = None

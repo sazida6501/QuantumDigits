@@ -14,4 +14,5 @@ matplotlib>=3.7.0
 seaborn>=0.12.0
 streamlit>=1.32.0,<1.41.0
 streamlit-drawable-canvas>=0.9.3
+packaging==24.2
 pillow>=10.0.0
