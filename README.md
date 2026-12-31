@@ -68,11 +68,11 @@ Both experiments share the exact same dataset split (`2,000` train / `500` test,
 
 ### Actual Reported Evaluation Metrics
 
-| Model | Qubits / Input Dim | Train / Test Samples | Test Accuracy | Weighted F1-Score | Saved Weights |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Hybrid 4-Qubit Model** | `4` qubits (`4` PCA) | `2,000` / `500` | **55.40%** | **0.5421** | `saved_artifacts/hybrid_4qubit_mnist.pt` |
-| **Hybrid 8-Qubit Model** | `8` qubits (`8` PCA) | `2,000` / `500` | **77.80%** | **0.7768** | `saved_artifacts/hybrid_8qubit_mnist.pt` |
-| **Classical 4D MLP Baseline** | `4` PCA features | `2,000` / `500` | *Baseline saved* | — | `saved_artifacts/classical_4d_mnist.pt` |
+| Model | Qubits / Input Dim | Train / Test Samples | Test Accuracy | Weighted F1-Score | Train Time | Saved Weights |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Hybrid 4-Qubit Model** | `4` qubits (`4` PCA) | `2,000` / `500` | **55.40%** | **0.5421** | `39.7s` | `saved_artifacts/hybrid_4qubit_mnist.pt` |
+| **Hybrid 8-Qubit Model** | `8` qubits (`8` PCA) | `2,000` / `500` | **77.80%** | **0.7768** | `55.1s` | `saved_artifacts/hybrid_8qubit_mnist.pt` |
+| **Classical 4D MLP Baseline** | `4` PCA features | `2,000` / `500` | **58.00%** | **0.5540** | `1.43s` | `saved_artifacts/classical_4d_mnist.pt` |
 
 > **Key Finding:** Scaling from **4 qubits** to **8 qubits** increased test accuracy by **+22.40 percentage points** (`55.40% → 77.80%`) and weighted F1-score by **+0.2347** (`0.5421 → 0.7768`), driven by the higher visual variance preserved by 8 PCA components.
 

@@ -43,10 +43,13 @@ A purely classical MLP (`classical_4d_mnist.pt`) taking the same `4` PCA feature
 
 ## 4. Actual Experimental Results
 
-| Experiment | Qubits | Train / Test Samples | Layers | Test Accuracy | F1-Score |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **4-Qubit Hybrid Quantum Model** | `4` | `2,000` / `500` | `2` | **55.40%** | **0.5421** |
-| **8-Qubit Hybrid Quantum Model** | `8` | `2,000` / `500` | `2` | **77.80%** | **0.7768** |
+| Experiment | Qubits / Input Dim | Train / Test Samples | Layers | Test Accuracy | Weighted F1-Score | Train Time |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **4-Qubit Hybrid Quantum Model** | `4` qubits (`4` PCA) | `2,000` / `500` | `2` | **55.40%** | **0.5421** | `39.7s` |
+| **8-Qubit Hybrid Quantum Model** | `8` qubits (`8` PCA) | `2,000` / `500` | `2` | **77.80%** | **0.7768** | `55.1s` |
+| **Classical 4D MLP Baseline** | `4` PCA features | `2,000` / `500` | — | **58.00%** | **0.5540** | `1.43s` |
+
+Both the 4-qubit and 8-qubit experiments include `10 × 10` confusion matrix visualizations (`0`–`9`) in `QuantumDigits_Final.ipynb`.
 
 ### Analysis of Results
 - Scaling from **4 qubits** to **8 qubits** increased test accuracy from **55.40%** to **77.80%** (`+22.40%`) and F1-score from **0.5421** to **0.7768** (`+0.2347`).
