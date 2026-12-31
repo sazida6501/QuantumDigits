@@ -13,6 +13,11 @@ import torch
 import torch.nn as nn
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+try:
+    from streamlit_drawable_canvas import st_canvas
+except ImportError:
+    st_canvas = None
+
 ARTIFACTS_DIR = Path(__file__).resolve().parent / "saved_artifacts"
 
 MODEL_SPECS = {
@@ -36,7 +41,7 @@ MODEL_SPECS = {
         "config": "config_8qubit.json",
         "description": "8 PCA features → 8-qubit VQC (2 layers, RY/RZ + CNOT ring) → Classical linear head",
     },
-    "Classical MLP Model": {
+    "Classical 4D MLP": {
         "kind": "classical",
         "n_qubits": 4,
         "n_layers": None,
@@ -120,9 +125,17 @@ def load_config(config_path: Path, default_qubits: int, default_layers: int | No
     return int(cfg.get("n_qubits", default_qubits)), cfg.get("n_layers", default_layers)
 
 
+def resolve_model_key(model_key: str) -> str:
+    """Normalize legacy model key aliases to current MODEL_SPECS keys."""
+    if model_key == "Classical MLP Model":
+        return "Classical 4D MLP"
+    return model_key
+
+
 @st.cache_resource(show_spinner="Loading trained model and preprocessors...")
 def load_model_bundle(model_key: str) -> dict:
     """Load trained PyTorch model, fitted PCA, and MinMaxScaler from saved_artifacts/."""
+    model_key = resolve_model_key(model_key)
     spec = MODEL_SPECS[model_key]
     weights_path = ARTIFACTS_DIR / spec["weights"]
     pca_path = ARTIFACTS_DIR / spec["pca"]
@@ -150,6 +163,36 @@ def load_model_bundle(model_key: str) -> dict:
     model.eval()
 
     return {"model": model, "pca": pca, "scaler": scaler, "n_qubits": n_qubits}
+
+
+def preprocess_canvas_image(rgba_data: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Extract canvas drawing, crop borders with square MNIST-style padding, and resize to 28x28."""
+    if rgba_data is None or rgba_data.size == 0:
+        return None
+
+    gray_img = Image.fromarray(rgba_data.astype(np.uint8)).convert("L")
+    gray_arr = np.asarray(gray_img, dtype=np.uint8)
+
+    # Detect foreground pixels; return None if canvas is effectively blank
+    ys, xs = np.where(gray_arr > 15)
+    if ys.size == 0 or xs.size == 0:
+        return None
+
+    # Crop tight bounding box around the drawn digit
+    y_min, y_max = int(ys.min()), int(ys.max()) + 1
+    x_min, x_max = int(xs.min()), int(xs.max()) + 1
+    cropped = gray_img.crop((x_min, y_min, x_max, y_max))
+
+    # Pad to a square with ~20% margin so aspect ratio is preserved (like MNIST 20x20 in 28x28)
+    w, h = cropped.size
+    side = int(max(w, h) * 1.4)
+    padded = Image.new("L", (side, side), color=0)
+    padded.paste(cropped, ((side - w) // 2, (side - h) // 2))
+
+    resized = padded.resize((28, 28), Image.Resampling.LANCZOS)
+    arr = np.asarray(resized, dtype=np.float32) / 255.0
+    flat_784 = arr.reshape(1, 28 * 28).astype(np.float32)
+    return arr, flat_784
 
 
 def preprocess_image(image: Image.Image, invert: bool) -> tuple[np.ndarray, np.ndarray]:
@@ -230,48 +273,12 @@ def render_home():
     st.info("Use the sidebar to switch between **Digit Prediction**, **Model Comparison**, and **About Project**.")
 
 
-def render_prediction():
-    st.title("✍️ Digit Prediction")
-    st.write("Upload a handwritten digit image (`0`–`9`) and run inference using the pre-trained models in `saved_artifacts/`.")
-
-    model_key = st.selectbox("Select Model", list(MODEL_SPECS.keys()), index=1)
-    st.caption(MODEL_SPECS[model_key]["description"])
-
-    uploaded_file = st.file_uploader(
-        "Upload a handwritten digit image (PNG, JPG, JPEG, BMP, WEBP)",
-        type=["png", "jpg", "jpeg", "bmp", "webp"],
-    )
-
-    if uploaded_file is None:
-        st.info("Upload an image above to see preprocessing and live model prediction.")
-        return
-
-    try:
-        raw_image = Image.open(uploaded_file)
-        raw_image.load()
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        st.error(f"Could not read the uploaded file as a valid image: {exc}")
-        return
-
-    # Suggest inversion automatically if background appears light (mean intensity > 0.5)
-    preview_gray = np.asarray(ImageOps.exif_transpose(raw_image).convert("L").resize((28, 28)), dtype=np.float32) / 255.0
-    default_invert = bool(preview_gray.mean() > 0.5)
-    invert_colors = st.checkbox(
-        "Invert image colors (recommended for dark digits on a white background)",
-        value=default_invert,
-        help="MNIST digits are white strokes on a black background.",
-    )
-
-    img_28x28, flat_784 = preprocess_image(raw_image, invert=invert_colors)
-
-    col_orig, col_prep, col_res = st.columns([1, 1, 1.4])
-    with col_orig:
-        st.markdown("**Uploaded Image**")
-        st.image(raw_image)
-
+def _display_prediction_results(model_key: str, flat_784: np.ndarray, processed_28x28: np.ndarray) -> None:
+    """Run inference and render the processed 28x28 image, predicted digit, and softmax scores."""
+    col_prep, col_res = st.columns([1, 1.5])
     with col_prep:
-        st.markdown("**Preprocessed (28×28 MNIST Format)**")
-        st.image(img_28x28, clamp=True)
+        st.markdown("**Processed (28×28 MNIST Format)**")
+        st.image(processed_28x28, clamp=True)
 
     with col_res:
         try:
@@ -303,6 +310,95 @@ def render_prediction():
     plt.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
+
+
+def render_prediction():
+    st.title("✍️ Digit Prediction")
+    st.write("Draw a digit (`0`–`9`) or upload an image to run inference using the pre-trained models in `saved_artifacts/`.")
+
+    model_key = st.selectbox("Select Model", list(MODEL_SPECS.keys()), index=1)
+    st.caption(MODEL_SPECS[model_key]["description"])
+
+    input_mode = st.radio(
+        "Input Method",
+        ["Draw Digit (Canvas)", "Upload Image"],
+        horizontal=True,
+    )
+
+    if input_mode == "Draw Digit (Canvas)":
+        if st_canvas is None:
+            st.error("`streamlit-drawable-canvas` is not installed. Run `pip install streamlit-drawable-canvas`.")
+            return
+
+        if "canvas_key" not in st.session_state:
+            st.session_state["canvas_key"] = 0
+
+        col_canvas, col_controls = st.columns([1.1, 1])
+        with col_canvas:
+            canvas_result = st_canvas(
+                fill_color="rgba(255, 255, 255, 0.0)",
+                stroke_width=18,
+                stroke_color="#FFFFFF",
+                background_color="#000000",
+                height=280,
+                width=280,
+                drawing_mode="freedraw",
+                key=f"digit_canvas_{st.session_state['canvas_key']}",
+            )
+
+        with col_controls:
+            st.markdown("**Canvas Controls**")
+            st.caption("Draw a single digit (`0`–`9`) in white on the black 280×280 canvas.")
+            predict_clicked = st.button("Predict Digit", type="primary")
+            clear_clicked = st.button("Clear Canvas")
+
+        if clear_clicked:
+            st.session_state["canvas_key"] += 1
+            st.rerun()
+
+        if predict_clicked:
+            if canvas_result is None or canvas_result.image_data is None:
+                st.warning("Canvas is empty. Please draw a digit before clicking Predict Digit.")
+                return
+
+            preprocessed = preprocess_canvas_image(canvas_result.image_data)
+            if preprocessed is None:
+                st.warning("Canvas is empty. Please draw a digit (0–9) before clicking Predict Digit.")
+                return
+
+            img_28x28, flat_784 = preprocessed
+            _display_prediction_results(model_key, flat_784, img_28x28)
+        return
+
+    uploaded_file = st.file_uploader(
+        "Upload a handwritten digit image (PNG, JPG, JPEG, BMP, WEBP)",
+        type=["png", "jpg", "jpeg", "bmp", "webp"],
+    )
+
+    if uploaded_file is None:
+        st.info("Upload an image above to see preprocessing and live model prediction.")
+        return
+
+    try:
+        raw_image = Image.open(uploaded_file)
+        raw_image.load()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        st.error(f"Could not read the uploaded file as a valid image: {exc}")
+        return
+
+    # Suggest inversion automatically if background appears light (mean intensity > 0.5)
+    preview_gray = np.asarray(ImageOps.exif_transpose(raw_image).convert("L").resize((28, 28)), dtype=np.float32) / 255.0
+    default_invert = bool(preview_gray.mean() > 0.5)
+    invert_colors = st.checkbox(
+        "Invert image colors (recommended for dark digits on a white background)",
+        value=default_invert,
+        help="MNIST digits are white strokes on a black background.",
+    )
+
+    img_28x28, flat_784 = preprocess_image(raw_image, invert=invert_colors)
+    st.markdown("**Uploaded Image**")
+    st.image(raw_image)
+    _display_prediction_results(model_key, flat_784, img_28x28)
 
 
 def render_comparison():
